@@ -11,3 +11,4 @@ Thumbs.db
 
 # CLI local test
 test-output/
+.omc/
