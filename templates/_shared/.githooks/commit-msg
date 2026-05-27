@@ -1,0 +1,12 @@
+#!/bin/sh
+# commit-msg hook: validate commit message format
+MSG_FILE="$1"
+MSG=$(head -1 "$MSG_FILE")
+
+if ! echo "$MSG" | grep -qE '^(feat|fix|refactor|docs|chore|test|style|perf)(\([a-z]+\))?:\s.+'; then
+  echo "ERROR: Invalid commit message format"
+  echo "Format: <type>: <description>"
+  echo "Types: feat, fix, refactor, docs, chore, test, style, perf"
+  echo "Example: feat: add user login"
+  exit 1
+fi
