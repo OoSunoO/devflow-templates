@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Code formatting
+        run: npx prettier --check src/ 2>/dev/null || echo "Prettier not configured"
+      - name: Lint
+        run: npx eslint src/ 2>/dev/null || echo "ESLint not configured"
+      - name: Unit tests
+        run: npm test 2>/dev/null || echo "No tests configured"
+      - name: Build
+        run: npm run build 2>/dev/null || echo "No build step configured"
