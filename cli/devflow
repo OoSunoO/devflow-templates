@@ -152,7 +152,7 @@ init_project() {
     fi
     if [ -f "$SHARED_DIR/.githooks/commit-msg" ]; then
       mkdir -p "$TARGET_DIR/.githooks"
-      cp "$SHARED_DIR/.githooks/commit-msg" "$TARGET_DIR/.githooks/commit-msg"
+      cp -n "$SHARED_DIR/.githooks/commit-msg" "$TARGET_DIR/.githooks/commit-msg"
       chmod +x "$TARGET_DIR/.githooks/commit-msg"
     fi
     if [ -d "$SHARED_DIR/docs/adr" ]; then
