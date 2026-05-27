@@ -1,0 +1,8 @@
+version: 1
+project:
+  name: devflow-templates
+  description: Universal development workflow templates and CLI
+  language: markdown
+  profile: core
+tools:
+  formatter: prettier
