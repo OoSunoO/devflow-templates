@@ -1,0 +1,13 @@
+dist/
+build/
+*.out
+*.exe
+*.test
+*.prof
+vendor/
+coverage/
+coverage.html
+.DS_Store
+.env
+.env.local
+*.log
