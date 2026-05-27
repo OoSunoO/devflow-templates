@@ -14,8 +14,9 @@ devflow init
 | 语言 | Full | Core | Experiment |
 |------|------|------|------------|
 | JavaScript/TypeScript | ✅ | ✅ | ✅ |
-| Python | 🚧 | 🚧 | 🚧 |
-| Go | 🚧 | 🚧 | 🚧 |
+| Python | ✅ | ✅ | ✅ |
+| Go | ✅ | ✅ | ✅ |
+| Java | ✅ | ✅ | ✅ |
 
 ## 项目类型
 
