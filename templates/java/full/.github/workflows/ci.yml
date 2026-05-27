@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ai/main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -38,7 +38,7 @@ jobs:
         run: mvn dependency-check:check 2>/dev/null || ./gradlew dependencyCheckAnalyze 2>/dev/null || echo "No security scanner configured"
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ai/main'
     needs: quality
     runs-on: ubuntu-latest
     steps:

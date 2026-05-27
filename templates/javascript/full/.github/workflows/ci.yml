@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ai/main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -64,7 +64,7 @@ jobs:
       - run: npm run test:e2e 2>/dev/null || echo "No E2E tests configured"
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ai/main'
     needs: quality
     runs-on: ubuntu-latest
     defaults:

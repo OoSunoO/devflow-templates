@@ -87,6 +87,13 @@ init_project() {
     "experiment (实验/验证)") PROFILE=experiment ;;
   esac
 
+  # ── 分支策略 ──
+  select_from "branching" "Branching strategy:" 1 "standard (GitHub Flow)" "ai-workflow (AI 自治分支)"
+  case "$SELECTED" in
+    "standard (GitHub Flow)") BRANCHING=standard ;;
+    "ai-workflow (AI 自治分支)") BRANCHING=ai-workflow ;;
+  esac
+
   # ── 工具选择 ──
   select_from "formatter" "Formatter:" 1 "prettier (推荐)" "biome" "skip"
   case "$SELECTED" in
@@ -183,6 +190,7 @@ tools:
   e2e: $E2E_FW
 ci:
   platform: github-actions
+  branching: $BRANCHING
 DEVEOF
   ok "Created .devflow.yml"
 
