@@ -197,20 +197,143 @@ DEVEOF
   echo
 }
 
-# ── check (stub, implemented in next task) ──
+# ── helpers ──
+check_tool() {
+  local name="$1" tool="$2"
+  [ -z "$tool" ] && return
+  if command -v "$tool" &>/dev/null 2>&1; then
+    local path
+    path=$(command -v "$tool" 2>/dev/null || echo "?")
+    ok "$name: $tool ($path)"
+  else
+    warn "$name: $tool (not installed)"
+  fi
+}
+
+# ── check ──
 check_project() {
-  warn "devflow check not yet implemented"
-  exit 1
+  local target_dir="${1:-$PWD}"
+  local cfg="$target_dir/.devflow.yml"
+
+  echo
+  info "devflow check — $target_dir"
+  echo
+
+  if [ ! -f "$cfg" ]; then
+    err "No .devflow.yml found in $target_dir"
+    echo "  Run 'devflow init' first"
+    exit 1
+  fi
+
+  # Parse config
+  local profile="" lang=""
+  profile=$(grep 'profile:' "$cfg" | awk '{print $2}')
+  lang=$(grep 'language:' "$cfg" | awk '{print $2}')
+  info "Profile: ${profile:-unknown} | Language: ${lang:-unknown}"
+  echo
+
+  # Check git
+  if [ -d "$target_dir/.git" ]; then
+    ok "Git repository initialized"
+    local hooks_path=""
+    hooks_path=$(cd "$target_dir" && git config core.hooksPath 2>/dev/null || echo "")
+    if [ "$hooks_path" = ".githooks" ] || [ -f "$target_dir/.githooks/commit-msg" ]; then
+      ok "commit-msg hook installed"
+    else
+      warn "commit-msg hook not installed (git config core.hooksPath .githooks)"
+    fi
+  else
+    warn "Git not initialized"
+  fi
+  echo
+
+  # Check tools
+  local formatter linter unit_test e2e_fw
+  formatter=$(grep 'formatter:' "$cfg" | awk '{print $2}')
+  linter=$(grep 'linter:' "$cfg" | awk '{print $2}')
+  unit_test=$(grep 'unit_test:' "$cfg" | awk '{print $2}')
+  e2e_fw=$(grep 'e2e:' "$cfg" | awk '{print $2}')
+
+  check_tool "formatter" "$formatter"
+  check_tool "linter" "$linter"
+  check_tool "unit_test" "$unit_test"
+  check_tool "e2e" "$e2e_fw"
+  echo
+
+  # Check CI
+  if [ -f "$target_dir/.github/workflows/ci.yml" ]; then
+    ok "CI workflow (.github/workflows/ci.yml)"
+  else
+    warn "No CI workflow (.github/workflows/ci.yml)"
+  fi
 }
 
 check_for_update() {
-  warn "devflow check update not yet implemented"
-  exit 1
+  echo
+  info "Checking for template updates..."
+  local remote_url="https://raw.githubusercontent.com/oosunoo/devflow-templates/main/cli/version.txt"
+  local remote_version
+  remote_version=$(curl -sfL "$remote_url" 2>/dev/null || echo "")
+  if [ -z "$remote_version" ]; then
+    warn "Could not check remote version (offline or no curl?)"
+    return
+  fi
+  remote_version=$(echo "$remote_version" | tr -d '[:space:]')
+  if [ "$remote_version" != "$DEVFLOW_VERSION" ]; then
+    info "Update available: $DEVFLOW_VERSION → $remote_version"
+    info "Run 'devflow update' to apply"
+  else
+    ok "Up to date ($DEVFLOW_VERSION)"
+  fi
 }
 
 apply_update() {
-  warn "devflow update not yet implemented"
-  exit 1
+  local target_dir="${1:-$PWD}"
+  local cfg="$target_dir/.devflow.yml"
+
+  echo
+  info "devflow update — applying template updates"
+  echo
+
+  if [ ! -f "$cfg" ]; then
+    err "No .devflow.yml found in $target_dir"
+    exit 1
+  fi
+
+  local lang profile
+  lang=$(grep 'language:' "$cfg" | awk '{print $2}')
+  profile=$(grep 'profile:' "$cfg" | awk '{print $2}')
+
+  if [ -z "$lang" ] || [ -z "$profile" ]; then
+    err "Invalid .devflow.yml: missing language or profile"
+    exit 1
+  fi
+
+  # Re-generate CI (only if missing)
+  local src_ci="$TEMPLATES_DIR/$lang/$profile/.github/workflows/ci.yml"
+  if [ -f "$src_ci" ] && [ ! -f "$target_dir/.github/workflows/ci.yml" ]; then
+    mkdir -p "$target_dir/.github/workflows"
+    cp "$src_ci" "$target_dir/.github/workflows/ci.yml"
+    ok "Generated CI workflow"
+  elif [ -f "$target_dir/.github/workflows/ci.yml" ]; then
+    info "CI workflow already exists, skipped (remove and re-run to regenerate)"
+  else
+    warn "No CI template found for $lang/$profile"
+  fi
+
+  # Re-generate hooks (only if missing)
+  local src_hook="$TEMPLATES_DIR/_shared/.githooks/commit-msg"
+  if [ -f "$src_hook" ] && [ ! -f "$target_dir/.githooks/commit-msg" ]; then
+    mkdir -p "$target_dir/.githooks"
+    cp "$src_hook" "$target_dir/.githooks/commit-msg"
+    chmod +x "$target_dir/.githooks/commit-msg"
+    ok "Installed commit-msg hook"
+  elif [ -f "$target_dir/.githooks/commit-msg" ]; then
+    info "commit-msg hook already exists, skipped"
+  fi
+
+  echo
+  ok "Update complete"
 }
 
 # ── main ──
