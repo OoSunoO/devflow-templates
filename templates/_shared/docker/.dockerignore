@@ -1,0 +1,15 @@
+# ── Language-agnostic ignores ──
+.git
+.gitignore
+.env
+.env.local
+.DS_Store
+node_modules/
+__pycache__/
+*.pyc
+target/
+dist/
+build/
+*.log
+.idea/
+.vscode/

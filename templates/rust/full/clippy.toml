@@ -1,0 +1,9 @@
+# Additional clippy lints for this project.
+# Disable pedantic lints that don't match project style.
+#
+# Usage: .cargo/config.toml can set rustflags to include clippy,
+# but the project-level config lives here.
+#
+# see https://doc.rust-lang.org/clippy/configuration.html
+
+# disallowed_lint = "warn"  # uncomment to promote specific lints

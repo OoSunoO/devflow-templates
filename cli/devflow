@@ -54,6 +54,89 @@ select_from() {
   done
 }
 
+# ── 检测框架是否有完整模板目录 ──
+has_framework_template() {
+  local fw="$1"
+  case "$fw" in
+    nextjs|fastapi|gin|spring-boot|axum) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# ── 递归复制目录（兼容 macOS/BSD） ──
+copy_template_dir() {
+  local src="$1" dst="$2"
+  if command -v rsync &>/dev/null; then
+    rsync -a --exclude='.git' "$src/" "$dst/" 2>/dev/null
+  else
+    # fallback: cp -R 不覆盖已有文件
+    shopt -s dotglob 2>/dev/null || true
+    for entry in "$src"/* "$src"/.*; do
+      [ -e "$entry" ] || continue
+      local base
+      base="$(basename "$entry")"
+      [ "$base" = "." ] || [ "$base" = ".." ] || [ "$base" = ".git" ] && continue
+      cp -R -n "$entry" "$dst/" 2>/dev/null || true
+    done
+    shopt -u dotglob 2>/dev/null || true
+  fi
+}
+
+# ── 替换文件中的占位符 ──
+replace_placeholders() {
+  local dir="$1" name="$2" module="$3"
+  # project_name 不含斜杠，用 / 分隔
+  find "$dir" -type f \( -not -path '*/.git/*' \) -exec sed -i '' \
+    -e "s/{{project_name}}/$name/g" {} + 2>/dev/null || true
+  # module_name 可能含斜杠（Go module path），用 | 分隔
+  find "$dir" -type f \( -not -path '*/.git/*' \) -exec sed -i '' \
+    -e "s|{{module_name}}|$module|g" {} + 2>/dev/null || true
+}
+
+# ── 可选额外模板复制函数 ──
+copy_extra_security() {
+  local dst="$1" src="$2/security/.github/workflows"
+  [ ! -d "$src" ] && return
+  mkdir -p "$dst/.github/workflows"
+  for wf in "$src"/*.yml; do
+    [ -f "$wf" ] && cp -n "$wf" "$dst/.github/workflows/" 2>/dev/null || true
+  done
+}
+copy_extra_docker() {
+  local dst="$1" src="$2/docker"
+  [ ! -d "$src" ] && return
+  [ -f "$src/docker-compose.yml" ] && [ ! -f "$dst/docker-compose.yml" ] && cp -n "$src/docker-compose.yml" "$dst/docker-compose.yml" 2>/dev/null || true
+  [ -f "$src/.dockerignore" ] && [ ! -f "$dst/.dockerignore" ] && cp -n "$src/.dockerignore" "$dst/.dockerignore" 2>/dev/null || true
+  if [ -d "$src/.devcontainer" ] && [ ! -d "$dst/.devcontainer" ]; then
+    mkdir -p "$dst/.devcontainer"
+    cp -n "$src/.devcontainer/"* "$dst/.devcontainer/" 2>/dev/null || true
+  fi
+}
+copy_extra_docs() {
+  local dst="$1" src="$2/docs" project="$3"
+  [ ! -d "$src" ] && return
+  for f in README.md CONTRIBUTING.md LICENSE; do
+    [ -f "$src/$f" ] && [ ! -f "$dst/$f" ] && cp -n "$src/$f" "$dst/$f" 2>/dev/null || true
+  done
+  if [ -f "$dst/README.md" ]; then
+    sed -i '' "s/{{project_name}}/$project/g" "$dst/README.md" 2>/dev/null || true
+    sed -i '' "s/{{github_user}}/user/g" "$dst/README.md" 2>/dev/null || true
+    sed -i '' "s/{{short_description}}/A $project project/g" "$dst/README.md" 2>/dev/null || true
+  fi
+  if [ -f "$dst/LICENSE" ]; then
+    sed -i '' "s/{{year}}/$(date +%Y)/g" "$dst/LICENSE" 2>/dev/null || true
+    sed -i '' "s/{{author}}/user/g" "$dst/LICENSE" 2>/dev/null || true
+  fi
+}
+copy_extra_release() {
+  local dst="$1" src="$2/release/.github/workflows"
+  [ ! -d "$src" ] && return
+  mkdir -p "$dst/.github/workflows"
+  for wf in "$src"/*.yml; do
+    [ -f "$wf" ] && cp -n "$wf" "$dst/.github/workflows/" 2>/dev/null || true
+  done
+}
+
 # ── init ──
 init_project() {
   echo
@@ -69,83 +152,133 @@ init_project() {
   fi
 
   # ── 语言 ──
-  select_from "language" "Language:" 1 "javascript" "python" "go"
+  select_from "language" "Language:" 1 "javascript" "python" "go" "java" "rust"
   LANG="$SELECTED"
 
-  # ── 框架（仅 JS） ──
+  # ── 框架（按语言提供） ──
   FRAMEWORK="none"
-  if [ "$LANG" = "javascript" ]; then
-    select_from "framework" "Framework:" 4 "react" "vue" "svelte" "none"
-    FRAMEWORK="$SELECTED"
-  fi
-
-  # ── Profile ──
-  select_from "profile" "Project type:" 1 "full (完整项目)" "core (工具/库)" "experiment (实验/验证)"
-  case "$SELECTED" in
-    "full (完整项目)") PROFILE=full ;;
-    "core (工具/库)") PROFILE=core ;;
-    "experiment (实验/验证)") PROFILE=experiment ;;
+  case "$LANG" in
+    javascript)
+      select_from "framework" "Framework:" 5 "nextjs" "react" "vue" "svelte" "none"
+      FRAMEWORK="$SELECTED"
+      ;;
+    python)
+      select_from "framework" "Framework:" 2 "fastapi" "none"
+      FRAMEWORK="$SELECTED"
+      ;;
+    go)
+      select_from "framework" "Framework:" 2 "gin" "none"
+      FRAMEWORK="$SELECTED"
+      ;;
+    java)
+      select_from "framework" "Framework:" 2 "spring-boot" "none"
+      FRAMEWORK="$SELECTED"
+      ;;
+    rust)
+      select_from "framework" "Framework:" 2 "axum" "none"
+      FRAMEWORK="$SELECTED"
+      ;;
   esac
 
-  # ── 分支策略 ──
-  select_from "branching" "Branching strategy:" 1 "standard (GitHub Flow)" "ai-workflow (AI 自治分支)"
-  case "$SELECTED" in
-    "standard (GitHub Flow)") BRANCHING=standard ;;
-    "ai-workflow (AI 自治分支)") BRANCHING=ai-workflow ;;
-  esac
-
-  # ── 工具选择 ──
-  select_from "formatter" "Formatter:" 1 "prettier (推荐)" "biome" "skip"
-  case "$SELECTED" in
-    "prettier (推荐)") FORMATTER=prettier ;;
-    "biome") FORMATTER=biome ;;
-    "skip") FORMATTER="" ;;
-  esac
-
-  select_from "linter" "Linter:" 1 "eslint (推荐)" "oxlint" "biome" "skip"
-  case "$SELECTED" in
-    "eslint (推荐)") LINTER=eslint ;;
-    "oxlint") LINTER=oxlint ;;
-    "biome") LINTER=biome ;;
-    "skip") LINTER="" ;;
-  esac
-
-  select_from "test" "Test framework:" 1 "vitest (推荐)" "jest" "skip"
-  case "$SELECTED" in
-    "vitest (推荐)") TEST_FW=vitest ;;
-    "jest") TEST_FW=jest ;;
-    "skip") TEST_FW="" ;;
-  esac
-
-  select_from "e2e" "E2E (only for full profile):" 1 "playwright (推荐)" "cypress" "skip"
-  case "$SELECTED" in
-    "playwright (推荐)") E2E_FW=playwright ;;
-    "cypress") E2E_FW=cypress ;;
-    "skip") E2E_FW="" ;;
-  esac
-
-  # ── 创建项目 ──
+  # ── 创建项目目录 ──
   TARGET_DIR="$PWD/$PROJECT_NAME"
   mkdir -p "$TARGET_DIR"
 
-  # ── 复制模板 ──
-  TEMPLATE_DIR="$TEMPLATES_DIR/$LANG/$PROFILE"
-  if [ -d "$TEMPLATE_DIR" ]; then
-    mkdir -p "$TARGET_DIR/.github/workflows"
-    mkdir -p "$TARGET_DIR/.github"
-    cp -n "$TEMPLATE_DIR/.github/workflows/ci.yml" "$TARGET_DIR/.github/workflows/ci.yml" 2>/dev/null || warn "CI template already exists, skipped"
-    if [ -f "$TEMPLATE_DIR/.github/dependabot.yml" ]; then
-      cp -n "$TEMPLATE_DIR/.github/dependabot.yml" "$TARGET_DIR/.github/dependabot.yml" 2>/dev/null || warn "dependabot.yml already exists, skipped"
+  # ── 框架模板：完整项目骨架 ──
+  PROFILE=""
+  FORMATTER=""
+  LINTER=""
+  TEST_FW=""
+  E2E_FW=""
+  BRANCHING="standard"
+
+  if has_framework_template "$FRAMEWORK"; then
+    FRAMEWORK_TEMPLATE="$TEMPLATES_DIR/$LANG/$FRAMEWORK"
+    if [ -d "$FRAMEWORK_TEMPLATE" ]; then
+      info "Scaffolding $FRAMEWORK project..."
+      copy_template_dir "$FRAMEWORK_TEMPLATE" "$TARGET_DIR"
+
+      # Go 模块名需要用户输入
+      MODULE_NAME="$PROJECT_NAME"
+      if [ "$LANG" = "go" ]; then
+        read -r -p "  Go module path (e.g., github.com/user/$PROJECT_NAME): " MODULE_NAME
+        MODULE_NAME="${MODULE_NAME:-$PROJECT_NAME}"
+      fi
+
+      replace_placeholders "$TARGET_DIR" "$PROJECT_NAME" "$MODULE_NAME"
+      ok "Scaffolded $LANG/$FRAMEWORK project skeleton"
+      PROFILE="framework"
+    else
+      warn "Framework template $LANG/$FRAMEWORK not found, falling back to plain template"
+      FRAMEWORK="none"
     fi
-    if [ -f "$TEMPLATE_DIR/.github/PULL_REQUEST_TEMPLATE.md" ]; then
-      cp -n "$TEMPLATE_DIR/.github/PULL_REQUEST_TEMPLATE.md" "$TARGET_DIR/.github/PULL_REQUEST_TEMPLATE.md" 2>/dev/null || true
+  fi
+
+  # ── 无框架：传统 CI-only 模板 ──
+  if [ "$FRAMEWORK" = "none" ]; then
+    select_from "profile" "Project type:" 1 "full (完整项目)" "core (工具/库)" "experiment (实验/验证)"
+    case "$SELECTED" in
+      "full (完整项目)") PROFILE=full ;;
+      "core (工具/库)") PROFILE=core ;;
+      "experiment (实验/验证)") PROFILE=experiment ;;
+    esac
+
+    # ── 分支策略 ──
+    select_from "branching" "Branching strategy:" 1 "standard (GitHub Flow)" "ai-workflow (AI 自治分支)"
+    case "$SELECTED" in
+      "standard (GitHub Flow)") BRANCHING=standard ;;
+      "ai-workflow (AI 自治分支)") BRANCHING=ai-workflow ;;
+    esac
+
+    # ── 工具选择 ──
+    select_from "formatter" "Formatter:" 1 "prettier (推荐)" "biome" "skip"
+    case "$SELECTED" in
+      "prettier (推荐)") FORMATTER=prettier ;;
+      "biome") FORMATTER=biome ;;
+      "skip") FORMATTER="" ;;
+    esac
+
+    select_from "linter" "Linter:" 1 "eslint (推荐)" "oxlint" "biome" "skip"
+    case "$SELECTED" in
+      "eslint (推荐)") LINTER=eslint ;;
+      "oxlint") LINTER=oxlint ;;
+      "biome") LINTER=biome ;;
+      "skip") LINTER="" ;;
+    esac
+
+    select_from "test" "Test framework:" 1 "vitest (推荐)" "jest" "skip"
+    case "$SELECTED" in
+      "vitest (推荐)") TEST_FW=vitest ;;
+      "jest") TEST_FW=jest ;;
+      "skip") TEST_FW="" ;;
+    esac
+
+    select_from "e2e" "E2E (only for full profile):" 1 "playwright (推荐)" "cypress" "skip"
+    case "$SELECTED" in
+      "playwright (推荐)") E2E_FW=playwright ;;
+      "cypress") E2E_FW=cypress ;;
+      "skip") E2E_FW="" ;;
+    esac
+
+    # ── 复制 CI 模板 ──
+    TEMPLATE_DIR="$TEMPLATES_DIR/$LANG/$PROFILE"
+    if [ -d "$TEMPLATE_DIR" ]; then
+      mkdir -p "$TARGET_DIR/.github/workflows"
+      mkdir -p "$TARGET_DIR/.github"
+      cp -n "$TEMPLATE_DIR/.github/workflows/ci.yml" "$TARGET_DIR/.github/workflows/ci.yml" 2>/dev/null || warn "CI template already exists, skipped"
+      if [ -f "$TEMPLATE_DIR/.github/dependabot.yml" ]; then
+        cp -n "$TEMPLATE_DIR/.github/dependabot.yml" "$TARGET_DIR/.github/dependabot.yml" 2>/dev/null || warn "dependabot.yml already exists, skipped"
+      fi
+      if [ -f "$TEMPLATE_DIR/.github/PULL_REQUEST_TEMPLATE.md" ]; then
+        cp -n "$TEMPLATE_DIR/.github/PULL_REQUEST_TEMPLATE.md" "$TARGET_DIR/.github/PULL_REQUEST_TEMPLATE.md" 2>/dev/null || true
+      fi
+      if [ -f "$TEMPLATE_DIR/.gitignore" ]; then
+        cp -n "$TEMPLATE_DIR/.gitignore" "$TARGET_DIR/.gitignore" 2>/dev/null || true
+      fi
+      ok "Applied $LANG/$PROFILE templates"
+    else
+      warn "No templates for $LANG/$PROFILE, skipping"
     fi
-    if [ -f "$TEMPLATE_DIR/.gitignore" ]; then
-      cp -n "$TEMPLATE_DIR/.gitignore" "$TARGET_DIR/.gitignore" 2>/dev/null || true
-    fi
-    ok "Applied $LANG/$PROFILE templates"
-  else
-    warn "No templates for $LANG/$PROFILE, skipping"
   fi
 
   # ── 复制共享文件 ──
@@ -169,6 +302,52 @@ init_project() {
     ok "Applied shared templates"
   fi
 
+  # ── 自动复制语言专属配置 ──
+  LANG_SPECIAL_DIR="$TEMPLATES_DIR/$LANG"
+  for cfg_file in vitest.config.ts pytest.ini junit-platform.properties rustfmt.toml clippy.toml .golangci.yml .commitlintrc.json; do
+    src_cfg=$(find "$LANG_SPECIAL_DIR" -maxdepth 3 -name "$cfg_file" -print -quit 2>/dev/null || true)
+    if [ -n "$src_cfg" ] && [ ! -f "$TARGET_DIR/$cfg_file" ]; then
+      cp -n "$src_cfg" "$TARGET_DIR/$cfg_file" 2>/dev/null || true
+    fi
+  done
+
+  # ── 复制 .env.example ──
+  if [ -f "$SHARED_DIR/env/.env.example" ] && [ ! -f "$TARGET_DIR/.env.example" ]; then
+    cp -n "$SHARED_DIR/env/.env.example" "$TARGET_DIR/.env.example" 2>/dev/null || true
+    ok "Copied .env.example"
+  fi
+
+  # ── 可选额外模板 ──
+  select_from "extras" "Include optional extras:" 1 "all (全部: security + docker + docs + release)" "security (CodeQL, Dependency Review)" "docker (compose, devcontainer)" "docs (README, CONTRIBUTING, LICENSE)" "release (GitHub Release, Docker Publish)" "skip"
+  EXTRAS="$SELECTED"
+
+  case "$EXTRAS" in
+    "all (全部: security + docker + docs + release)")
+      copy_extra_security "$TARGET_DIR" "$SHARED_DIR"
+      copy_extra_docker "$TARGET_DIR" "$SHARED_DIR"
+      copy_extra_docs "$TARGET_DIR" "$SHARED_DIR" "$PROJECT_NAME"
+      copy_extra_release "$TARGET_DIR" "$SHARED_DIR"
+      ok "Applied all optional extras"
+      ;;
+    "security (CodeQL, Dependency Review)")
+      copy_extra_security "$TARGET_DIR" "$SHARED_DIR"
+      ok "Applied security scanning templates"
+      ;;
+    "docker (compose, devcontainer)")
+      copy_extra_docker "$TARGET_DIR" "$SHARED_DIR"
+      ok "Applied Docker templates"
+      ;;
+    "docs (README, CONTRIBUTING, LICENSE)")
+      copy_extra_docs "$TARGET_DIR" "$SHARED_DIR" "$PROJECT_NAME"
+      ok "Applied documentation templates"
+      ;;
+    "release (GitHub Release, Docker Publish)")
+      copy_extra_release "$TARGET_DIR" "$SHARED_DIR"
+      ok "Applied release workflow templates"
+      ;;
+    *) ;;
+  esac
+
   # ── 安装 git hooks ──
   if [ -d "$TARGET_DIR/.githooks" ]; then
     (cd "$TARGET_DIR" && git init 2>/dev/null && git config core.hooksPath .githooks 2>/dev/null) || true
@@ -184,10 +363,10 @@ project:
   framework: $FRAMEWORK
   profile: $PROFILE
 tools:
-  formatter: $FORMATTER
-  linter: $LINTER
-  unit_test: $TEST_FW
-  e2e: $E2E_FW
+  formatter: ${FORMATTER:-}
+  linter: ${LINTER:-}
+  unit_test: ${TEST_FW:-}
+  e2e: ${E2E_FW:-}
 ci:
   platform: github-actions
   branching: $BRANCHING
@@ -234,10 +413,11 @@ check_project() {
   fi
 
   # Parse config
-  local profile="" lang=""
+  local profile="" lang="" framework=""
   profile=$(grep 'profile:' "$cfg" | awk '{print $2}')
   lang=$(grep 'language:' "$cfg" | awk '{print $2}')
-  info "Profile: ${profile:-unknown} | Language: ${lang:-unknown}"
+  framework=$(grep 'framework:' "$cfg" | awk '{print $2}')
+  info "Profile: ${profile:-unknown} | Language: ${lang:-unknown} | Framework: ${framework:-none}"
   echo
 
   # Check git
